@@ -1975,10 +1975,12 @@ void ExpireOverlay() {
 void PresentOverlay() {
 	if (!g.overlayHwnd)
 		return;
-	bool show = g.overlayWantVisible && g.overlayW > 0 && g.overlayH > 0;
-	ShowWindow(g.overlayHwnd, show ? SW_SHOWNOACTIVATE : SW_HIDE);
-	if (!show)
+	// Hidden without lines: Wine on GNOME keeps the last frame of a fully
+	// transparent layered window.
+	if (!g.overlayWantVisible || g.overlayW <= 0 || g.overlayH <= 0 || g.overlayLines.empty()) {
+		ShowWindow(g.overlayHwnd, SW_HIDE);
 		return;
+	}
 	if (!EnsureOverlayBuffers(g.overlayW, g.overlayH))
 		return;
 
@@ -2028,7 +2030,8 @@ void PresentOverlay() {
 	SIZE size{g.overlayW, g.overlayH};
 	BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
 	UpdateLayeredWindow(g.overlayHwnd, nullptr, &ptDst, &size, g.overlayHdc, &ptSrc, 0, &blend, ULW_ALPHA);
-	SetWindowPos(g.overlayHwnd, HWND_TOPMOST, g.overlayX, g.overlayY, g.overlayW, g.overlayH, SWP_NOACTIVATE);
+	// Shown after the update, so the frame of the last notification does not flash.
+	SetWindowPos(g.overlayHwnd, HWND_TOPMOST, g.overlayX, g.overlayY, g.overlayW, g.overlayH, SWP_NOACTIVATE | SWP_SHOWWINDOW);
 }
 
 } // namespace
