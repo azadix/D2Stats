@@ -13,7 +13,7 @@ global const $g_iHoverTextBytes = $g_iHoverTextWChars * 2
 
 #Region GameMemory
 func _CloseHandle()
-	if ($g_ahD2Handle) then
+	if (IsArray($g_ahD2Handle)) then
 		_MemoryClose($g_ahD2Handle)
 		$g_ahD2Handle = 0
 		$g_iD2pid = 0
@@ -43,6 +43,15 @@ func UpdateHandle()
 	$g_iUpdateFailCounter += 1
 	$g_ahD2Handle = _MemoryOpen($iPID)
 	if (@error) then return _Debug("UpdateHandle", "Couldn't open Diablo II memory handle.")
+	; A denied process comes back as handle 0 without @error
+	if (not $g_ahD2Handle[1] and UnlockProcess($iPID)) then
+		_MemoryClose($g_ahD2Handle)
+		$g_ahD2Handle = _MemoryOpen($iPID)
+	endif
+	if (not IsArray($g_ahD2Handle) or not $g_ahD2Handle[1]) then
+		_CloseHandle()
+		return _Debug("UpdateHandle", "Couldn't open Diablo II memory handle.")
+	endif
 
 	if (not UpdateDllHandles()) then
 		_CloseHandle()
@@ -59,6 +68,25 @@ func UpdateHandle()
 	$g_pD2sgpt = _MemoryRead($g_hD2Common + 0x99E1C, $g_ahD2Handle)
 	$g_bScCatalogReady = False
 	$g_bScMorphSkillsCached = False
+endfunc
+
+; Game.exe denies access to its own process. SeDebugPrivilege bypasses that on Windows
+; but not on Wine, where the owner can still replace the access list.
+func UnlockProcess($iPID)
+	local $hProcess = _WinAPI_OpenProcess($WRITE_DAC, False, $iPID)
+	if (not $hProcess) then return False
+
+	local $bUnlocked = False
+	; Full access for administrators
+	local $aDescriptor = DllCall("advapi32.dll", "bool", "ConvertStringSecurityDescriptorToSecurityDescriptorW", "wstr", "D:(A;;0x1FFFFF;;;BA)", "dword", 1, "ptr*", 0, "ptr", 0)
+	if (not @error and $aDescriptor[0]) then
+		local $aResult = DllCall("advapi32.dll", "bool", "SetKernelObjectSecurity", "handle", $hProcess, "dword", 4, "ptr", $aDescriptor[3]) ; DACL_SECURITY_INFORMATION
+		$bUnlocked = (not @error and $aResult[0])
+		_WinAPI_LocalFree($aDescriptor[3])
+	endif
+
+	_WinAPI_CloseHandle($hProcess)
+	return $bUnlocked
 endfunc
 
 func IsIngame()
